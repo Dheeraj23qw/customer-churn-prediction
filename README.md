@@ -8,7 +8,7 @@
 
 > A production-grade Machine Learning classification system predicting customer churn in the telecommunications sector. Includes full data cleaning, feature engineering, cross-validation model benchmarking, hyperparameter tuning, explainability insights, and an interactive Streamlit intelligence dashboard.
 
-📖 **[Read the Pro Concepts & Technical Interview Guide](./CONCEPTS_AND_INTERVIEW_GUIDE.md)** for mathematical derivations, loss functions, leakage prevention mechanisms, and top 10 interview Q&A.
+📑 **[Technical Architecture & System Specification](./docs/ARCHITECTURE.md)**: Deep dive into system design, mathematical derivations, loss functions, leakage controls, and engineering tradeoffs.
 
 ---
 
