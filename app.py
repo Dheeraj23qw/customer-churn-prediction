@@ -15,12 +15,19 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "src")))
 from predict import predict_churn, load_model_assets, analyze_customer_risk_factors, get_risk_level
 from data_loader import clean_data
 
-st.set_page_config(
-    page_title="Customer Churn Intelligence Dashboard",
-    page_icon="📊",
-    layout="wide",
-    initial_sidebar_state="expanded"
-)
+try:
+    st.set_page_config(
+        page_title="Customer Churn Prediction & Retention",
+        page_icon="🎯",
+        layout="wide",
+        initial_sidebar_state="expanded"
+    )
+except Exception:
+    pass
+
+@st.cache_resource
+def get_model_assets():
+    return load_model_assets()
 
 # Custom Styling
 st.markdown("""
@@ -95,7 +102,7 @@ def main():
 
     # Check if model exists
     try:
-        model, metrics, feat_importances = load_model_assets()
+        model, metrics, feat_importances = get_model_assets()
     except Exception as e:
         st.error(f"⚠️ Model artifacts not found. Please run the training script first: `python src/train.py`\n\nError: {e}")
         st.stop()
@@ -354,23 +361,30 @@ def main():
             st.write(f"Uploaded {len(batch_df)} customer records.")
             if st.button("Run Batch Inference"):
                 with st.spinner("Processing customer profiles..."):
-                    # Process batch
-                    batch_df = clean_data(batch_df)
-                    probs = model.predict_proba(batch_df)[:, 1]
-                    batch_df["Churn_Probability"] = np.round(probs, 4)
-                    batch_df["Risk_Level"] = [get_risk_level(p) for p in probs]
-                    batch_df["Predicted_Churn"] = (probs >= 0.5).astype(int)
-                    
-                    st.success("Inference Complete!")
-                    st.dataframe(batch_df[["Churn_Probability", "Risk_Level", "Predicted_Churn"] + [c for c in batch_df.columns if c not in ["Churn_Probability", "Risk_Level", "Predicted_Churn"]]].head(20))
-                    
-                    csv = batch_df.to_csv(index=False).encode('utf-8')
-                    st.download_button(
-                        "Download Predictions CSV",
-                        csv,
-                        "churn_predictions_output.csv",
-                        "text/csv"
-                    )
+                    model, metrics, _ = get_model_assets()
+                    raw_thresh = metrics.get("optimal_threshold", 0.5) if metrics else 0.5
+                    optimal_threshold = float(raw_thresh.get("threshold", 0.5)) if isinstance(raw_thresh, dict) else float(raw_thresh)
+                    # Preserve IDs
+                    id_col = None
+                    if "customerID" in batch_df.columns:
+                        id_col = batch_df["customerID"].copy()
+                    batch_clean = clean_data(batch_df)
+                    probs = model.predict_proba(batch_clean)[:, 1]
+                    result_df = pd.DataFrame({
+                        "Churn_Probability": np.round(probs, 4),
+                        "Churn_Prediction": (probs >= optimal_threshold).astype(int),
+                        "Risk_Level": [get_risk_level(p) for p in probs]
+                    })
+                    if id_col is not None:
+                        result_df.insert(0, "customerID", id_col.values)
+                    st.session_state["batch_results"] = result_df
+
+            if "batch_results" in st.session_state:
+                result_df = st.session_state["batch_results"]
+                st.success(f"Processed {len(result_df)} customers")
+                st.dataframe(result_df, use_container_width=True)
+                csv = result_df.to_csv(index=False).encode('utf-8')
+                st.download_button("Download Predictions CSV", csv, "churn_predictions.csv", "text/csv")
 
 
 if __name__ == "__main__":

@@ -104,9 +104,17 @@ def analyze_customer_risk_factors(customer_dict: Dict[str, Any]) -> List[str]:
     return reasons
 
 
-def predict_churn(customer_data: Union[Dict[str, Any], pd.DataFrame], threshold: float = 0.5) -> Dict[str, Any]:
+def predict_churn(customer_data: Union[Dict[str, Any], pd.DataFrame], threshold: float = None) -> Dict[str, Any]:
     """Generates churn prediction and probability for input customer data."""
     model, metrics, _ = load_model_assets()
+    
+    # Use optimal threshold from training if not specified
+    if threshold is None:
+        opt_thresh = metrics.get("optimal_threshold", 0.5) if metrics else 0.5
+        if isinstance(opt_thresh, dict):
+            threshold = float(opt_thresh.get("threshold", 0.5))
+        else:
+            threshold = float(opt_thresh)
     
     if isinstance(customer_data, dict):
         df = pd.DataFrame([customer_data])

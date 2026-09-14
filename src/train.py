@@ -199,9 +199,16 @@ def train_and_save():
     
     # 5. Held-out Test Set Evaluation
     y_pred_default = best_pipeline.predict(X_test)
-    y_prob = best_pipeline.predict_proba(X_test)[:, 1]
     
-    optimal_thresh = find_optimal_threshold(y_test.values, y_prob)
+    from sklearn.model_selection import cross_val_predict
+
+    # Find optimal threshold using out-of-fold predictions (no test data leakage)
+    print("Finding optimal threshold via cross-validation on training set...", flush=True)
+    oof_probs = cross_val_predict(best_pipeline, X_train, y_train, cv=5, method="predict_proba")[:, 1]
+    optimal_thresh = find_optimal_threshold(y_train.values, oof_probs)
+    print(f"Optimal threshold (from CV): {optimal_thresh:.2f}", flush=True)
+
+    y_prob = best_pipeline.predict_proba(X_test)[:, 1]
     y_pred_optimal = (y_prob >= optimal_thresh).astype(int)
     
     test_metrics = {

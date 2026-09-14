@@ -26,9 +26,7 @@ class FeatureEngineer(BaseEstimator, TransformerMixin):
         # 1. Total active add-on digital services count
         existing_services = [col for col in self.digital_services if col in df.columns]
         if existing_services:
-            df["Num_Services"] = df[existing_services].apply(
-                lambda row: sum(1 for val in row if val == "Yes"), axis=1
-            )
+            df["Num_Services"] = (df[existing_services] == "Yes").sum(axis=1)
         else:
             df["Num_Services"] = 0
 

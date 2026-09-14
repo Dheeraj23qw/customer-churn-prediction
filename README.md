@@ -4,7 +4,7 @@
 [![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.4%2B-orange.svg)](https://scikit-learn.org/)
 [![XGBoost](https://img.shields.io/badge/XGBoost-2.0%2B-red.svg)](https://xgboost.readthedocs.io/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.30%2B-FF4B4B.svg)](https://streamlit.io/)
-[![Status](https://img.shields.io/badge/Status-Completed-success.svg)]()
+[![Status](https://img.shields.io/badge/Status-Completed-success.svg)](https://github.com/Dheeraj23qw/customer-churn-prediction)
 
 > A production-grade Machine Learning classification system predicting customer churn in the telecommunications sector. Includes full data cleaning, feature engineering, cross-validation model benchmarking, hyperparameter tuning, explainability insights, and an interactive Streamlit intelligence dashboard.
 
@@ -67,7 +67,7 @@ flowchart LR
 
 ### Test Set Performance (Held-out 20%)
 * **Test ROC-AUC**: `0.845`
-* **Test Recall (Optimal Threshold)**: `76.5%` (identifies ~8 out of 10 churners before they cancel)
+* **Test Recall (Optimal Threshold 0.60)**: `67.9%` with `57.5%` Precision (at baseline 0.50 threshold: Recall `79.1%`, Precision `51.6%`)
 
 ---
 
