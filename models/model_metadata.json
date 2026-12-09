@@ -1,0 +1,12 @@
+{
+  "model_version": "50fb26d54cd3",
+  "artifact_sha256": "50fb26d54cd303ef1cbc7f32445a69643892503bc2b92dfaea9652e67d37a9de",
+  "training_data_sha256": "88be4b93fbe0cc83421af1c503794c97c342eca914c1576db7c276e61d61358a",
+  "trained_at": "2026-12-09T00:12:50+00:00",
+  "decision_threshold": 0.6000000000000001,
+  "test_roc_auc": 0.8453835025446279,
+  "python": "3.14.3",
+  "scikit_learn": "1.9.1",
+  "xgboost": "3.4.1",
+  "pandas": "3.1.2"
+}
