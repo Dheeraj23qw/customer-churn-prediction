@@ -1,23 +1,40 @@
 """Data loading and initial cleaning for Customer Churn dataset."""
 
+import hashlib
 import os
 import urllib.request
+
 import pandas as pd
-from typing import Tuple, Optional
+
+from .config import PROCESSED_DATA_PATH, RAW_DATA_PATH, RAW_DATA_SHA256
 
 DEFAULT_DATA_URL = "https://raw.githubusercontent.com/IBM/telco-customer-churn-on-icp4d/master/data/Telco-Customer-Churn.csv"
 FALLBACK_DATA_URL = "https://raw.githubusercontent.com/blastchar/telco-customer-churn/master/WA_Fn-UseC_-Telco-Customer-Churn.csv"
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-RAW_DATA_PATH = os.path.join(PROJECT_ROOT, "data", "raw", "WA_Fn-UseC_-Telco-Customer-Churn.csv")
-PROCESSED_DATA_PATH = os.path.join(PROJECT_ROOT, "data", "processed", "cleaned_telco_churn.csv")
+SERVICE_COLUMNS = [
+    "MultipleLines",
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+]
 
 
-def download_dataset(target_path: Optional[str] = None) -> str:
+def sha256_file(path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_dataset(target_path: str | None = None) -> str:
     """Downloads Telco Customer Churn dataset if not present locally."""
     save_path = target_path or RAW_DATA_PATH
     os.makedirs(os.path.dirname(save_path), exist_ok=True)
-    
+
     if not os.path.exists(save_path):
         print(f"Downloading dataset to {save_path}...")
         try:
@@ -25,13 +42,17 @@ def download_dataset(target_path: Optional[str] = None) -> str:
         except Exception as e:
             print(f"Primary URL failed ({e}). Trying fallback URL...")
             urllib.request.urlretrieve(FALLBACK_DATA_URL, save_path)
-        print("Dataset download complete.")
+        digest = sha256_file(save_path)
+        if digest != RAW_DATA_SHA256:
+            os.remove(save_path)
+            raise ValueError(f"Downloaded dataset checksum {digest} does not match the expected {RAW_DATA_SHA256}")
+        print("Dataset download complete (checksum verified).")
     else:
         print(f"Dataset already exists at {save_path}.")
     return save_path
 
 
-def load_raw_data(data_path: Optional[str] = None) -> pd.DataFrame:
+def load_raw_data(data_path: str | None = None) -> pd.DataFrame:
     """Loads raw dataset from disk, downloading if missing."""
     file_path = data_path or RAW_DATA_PATH
     if not os.path.exists(file_path):
@@ -40,41 +61,39 @@ def load_raw_data(data_path: Optional[str] = None) -> pd.DataFrame:
     return df
 
 
+def normalize_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalizations shared by training and inference, so both see identical inputs:
+    numeric TotalCharges (blank for tenure 0) and "No internet/phone service" folded into "No"."""
+    out = df.copy()
+    if "TotalCharges" in out.columns:
+        out["TotalCharges"] = pd.to_numeric(out["TotalCharges"].astype(str).str.strip(), errors="coerce")
+        out["TotalCharges"] = out["TotalCharges"].fillna(out["MonthlyCharges"] * out["tenure"])
+    for col in SERVICE_COLUMNS:
+        if col in out.columns:
+            out[col] = out[col].replace({"No internet service": "No", "No phone service": "No"})
+    return out
+
+
 def clean_data(df: pd.DataFrame) -> pd.DataFrame:
     """Cleans data: converts TotalCharges to numeric, handles missing values,
     maps target variable to binary (0/1), and drops customerID.
     """
     df_clean = df.copy()
-    
+
     # Drop customerID identifier if present
     if "customerID" in df_clean.columns:
         df_clean = df_clean.drop(columns=["customerID"])
-        
-    # TotalCharges contains whitespace strings for tenure=0 customers
-    if "TotalCharges" in df_clean.columns:
-        df_clean["TotalCharges"] = pd.to_numeric(df_clean["TotalCharges"].astype(str).str.strip(), errors="coerce")
-        # Impute missing TotalCharges with MonthlyCharges * tenure (0 for tenure 0)
-        df_clean["TotalCharges"] = df_clean["TotalCharges"].fillna(df_clean["MonthlyCharges"] * df_clean["tenure"])
-        
+
+    df_clean = normalize_features(df_clean)
+
     # Map target column Churn to integer (1 / 0)
     if "Churn" in df_clean.columns:
-        df_clean["Churn"] = df_clean["Churn"].apply(
-            lambda x: 1 if str(x).strip().lower() in ["yes", "1", "true"] else 0
-        ).astype(int)
-        
-    # Standardize 'No internet service' and 'No phone service' to 'No' for categorical clarity
-    service_cols = [
-        "MultipleLines", "OnlineSecurity", "OnlineBackup", "DeviceProtection",
-        "TechSupport", "StreamingTV", "StreamingMovies"
-    ]
-    for col in service_cols:
-        if col in df_clean.columns:
-            df_clean[col] = df_clean[col].replace({"No internet service": "No", "No phone service": "No"})
-            
+        df_clean["Churn"] = df_clean["Churn"].apply(lambda x: 1 if str(x).strip().lower() in ["yes", "1", "true"] else 0).astype(int)
+
     return df_clean
 
 
-def get_feature_target_split(df: pd.DataFrame, target_col: str = "Churn") -> Tuple[pd.DataFrame, pd.Series]:
+def get_feature_target_split(df: pd.DataFrame, target_col: str = "Churn") -> tuple[pd.DataFrame, pd.Series]:
     """Splits dataframe into feature matrix X and target series y."""
     X = df.drop(columns=[target_col])
     y = df[target_col]

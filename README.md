@@ -1,8 +1,9 @@
-# 🎯 Project 1: End-to-End Customer Churn Prediction & Retention Intelligence
+# 🎯 End-to-End Customer Churn Prediction & Retention Intelligence
 
-[![Python](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.4%2B-orange.svg)](https://scikit-learn.org/)
-[![XGBoost](https://img.shields.io/badge/XGBoost-2.0%2B-red.svg)](https://xgboost.readthedocs.io/)
+[![CI](https://github.com/Dheeraj23qw/customer-churn-prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/Dheeraj23qw/customer-churn-prediction/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/Python-3.12%2B-blue.svg)](https://www.python.org/)
+[![Scikit-Learn](https://img.shields.io/badge/Scikit--Learn-1.9-orange.svg)](https://scikit-learn.org/)
+[![XGBoost](https://img.shields.io/badge/XGBoost-3.4-red.svg)](https://xgboost.readthedocs.io/)
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.30%2B-FF4B4B.svg)](https://streamlit.io/)
 [![Status](https://img.shields.io/badge/Status-Completed-success.svg)](https://github.com/Dheeraj23qw/customer-churn-prediction)
 
@@ -96,56 +97,75 @@ flowchart LR
 
 ---
 
-## 🚀 7. How to Run Locally
+## 🚀 7. How to Run
 
-### 1. Clone the repository and navigate to the project
 ```bash
-cd 01-customer-churn-prediction
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -e ".[dashboard,dev]"
 ```
 
-### 2. Install dependencies
+| Task | Command |
+|:--|:--|
+| Train (downloads and checksums the Telco data, CV benchmark, tuning, threshold, artifacts) | `python -m churn_predictor.train` |
+| HTTP API | `uvicorn churn_predictor.api:app --port 8000` → docs at `/docs` |
+| Dashboard | `streamlit run app.py` |
+| Tests and lint | `pytest` · `ruff check src tests app.py` |
+| Container | `docker build -t churn-predictor . && docker run -p 8000:8000 churn-predictor` |
+
+### API
+
+| Method | Path | Purpose |
+|:--|:--|:--|
+| `GET` | `/health` | Liveness |
+| `GET` | `/v1/model` | Model version, decision threshold, held-out metrics |
+| `POST` | `/v1/predict` | Score one customer, with risk drivers (optional `threshold` override) |
+| `POST` | `/v1/predict/batch` | Score up to 1,000 customers |
+
 ```bash
-pip install -r requirements.txt
+curl -s localhost:8000/v1/predict -H 'content-type: application/json' -d '{
+  "customer": {"gender": "Female", "SeniorCitizen": 0, "Partner": "No", "Dependents": "No", "tenure": 1,
+    "PhoneService": "Yes", "MultipleLines": "No", "InternetService": "Fiber optic", "OnlineSecurity": "No",
+    "OnlineBackup": "No", "DeviceProtection": "No", "TechSupport": "No", "StreamingTV": "Yes",
+    "StreamingMovies": "Yes", "Contract": "Month-to-month", "PaperlessBilling": "Yes",
+    "PaymentMethod": "Electronic check", "MonthlyCharges": 99.0, "TotalCharges": 99.0}}'
 ```
 
-### 3. Run the training & evaluation pipeline
-```bash
-python src/train.py
-```
-This will:
-- Download the Telco dataset automatically if not present.
-- Execute data cleaning and feature engineering.
-- Run 5-fold cross-validation and hyperparameter tuning.
-- Save the trained pipeline to `models/churn_pipeline.joblib` and metrics to `models/model_metrics.json`.
-
-### 4. Launch the Streamlit dashboard
-```bash
-streamlit run app.py
-```
+Every field is required and checked against the values the Telco data uses; an invalid customer gets `422`.
 
 ---
 
-## 📂 8. Project Structure
+## 🛠️ 8. Production Engineering
+
+* **One decision policy** — `High Risk` at the tuned threshold (0.60, chosen on F1), `Medium Risk` from 60 % of it, `Low Risk` below. The prediction flag is derived from the risk level, so the two can never disagree.
+* **No training/serving skew** — the raw data says "No internet service" / "No phone service"; training and inference share one `normalize_features()`, so the API scores those exactly like "No" (tested).
+* **Strict input contract** — Pydantic schema with the dataset's real categories and numeric ranges; unknown fields rejected; a tenure-0 customer cannot carry a large `TotalCharges`.
+* **Batch scoring** — every row is scored (the dashboard used to score only the first), blank `TotalCharges` from raw exports is handled, and a bad row is reported by its index.
+* **Traceable artifacts** — training verifies the dataset's SHA-256 and writes `models/model_metadata.json` (artifact and data hashes, library versions, threshold); a test fails if the artifact and metadata drift apart.
+* **Quality gate** — CI fails below test ROC-AUC 0.82 or recall 0.60 at the threshold.
+* **Installable package** — the pickle references `churn_predictor.*`, so it loads wherever the package is installed (no `sys.path` hacks).
+* **Container** — slim, non-root, health-checked; CI builds it and smoke-tests a real request.
+* **Privacy** — access logs record method, path, status, latency and request id, never customer records.
+* **CI** — ruff, formatting and 37 tests on Python 3.12–3.13, plus the Docker build.
+
+---
+
+## 📂 9. Project Structure
 
 ```text
-01-customer-churn-prediction/
-├── data/
-│   ├── raw/                      # Downloaded Telco dataset
-│   └── processed/                # Cleaned dataset
-├── notebooks/
-│   ├── 01_eda_and_preprocessing.ipynb
-│   └── 02_model_experimentation.ipynb
-├── src/
-│   ├── __init__.py
-│   ├── data_loader.py            # Automated download & cleaning
-│   ├── preprocessor.py           # Feature engineering & ColumnTransformer
-│   ├── train.py                  # CV benchmarking, tuning & serialization
-│   └── predict.py                # Inference & risk explanation logic
-├── models/
-│   ├── churn_pipeline.joblib     # Production model artifact
-│   ├── model_metrics.json        # Evaluation metadata
-│   └── feature_importances.json  # Feature ranking
-├── app.py                        # Streamlit web application
-├── requirements.txt              # Project dependencies
-└── README.md                     # Project documentation
+customer-churn-prediction/
+├── src/churn_predictor/
+│   ├── config.py           # Paths (env-overridable), dataset checksum, batch limit
+│   ├── schemas.py          # Customer input contract
+│   ├── data_loader.py      # Verified download, cleaning, shared normalization
+│   ├── preprocessor.py     # Feature engineering & ColumnTransformer
+│   ├── train.py            # CV benchmark, tuning, threshold, artifacts + metadata
+│   ├── predict.py          # Validation, scoring, risk levels, explanations
+│   └── api.py              # FastAPI service
+├── tests/                  # Features, schema, risk levels, inference, API, model quality
+├── models/                 # Pipeline, metrics, feature importances, metadata
+├── notebooks/              # EDA and experimentation
+├── app.py                  # Streamlit dashboard
+├── Dockerfile
+├── pyproject.toml
+└── .github/workflows/ci.yml
 ```
